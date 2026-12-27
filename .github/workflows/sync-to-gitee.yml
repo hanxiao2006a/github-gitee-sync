@@ -1,0 +1,36 @@
+name: 同步到码云 Gitee
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: sync-gitee-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 镜像同步到码云同名仓
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USER: hanxiao2006a
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -e
+          if [ -z "$GITEE_TOKEN" ]; then echo "::error::未配置 GITEE_TOKEN secret"; exit 1; fi
+          # 码云仓不存在则自动创建公开仓
+          code=$(curl -s -o /tmp/gitee.json -w "%{http_code}" "https://gitee.com/api/v5/repos/${GITEE_USER}/${REPO_NAME}?access_token=${GITEE_TOKEN}")
+          if [ "$code" = "404" ]; then
+            curl -s -X POST "https://gitee.com/api/v5/user/repos" -d "access_token=${GITEE_TOKEN}" -d "name=${REPO_NAME}" -d "private=false" -d "description=GitHub 同步镜像 ${REPO_NAME}" > /tmp/create.json
+            echo "已在码云创建 ${REPO_NAME}"
+          fi
+          git clone --mirror "https://github.com/${{ github.repository }}.git" repo.git
+          cd repo.git
+          git remote add gitee "https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${GITEE_USER}/${REPO_NAME}.git"
+          git push --mirror gitee
+          echo "同步完成：gitee.com/${GITEE_USER}/${REPO_NAME}"
